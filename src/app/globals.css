@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@import 'leaflet/dist/leaflet.css';
+
 :root {
   --background: #f5efe4;
   --foreground: #1d1f1d;
@@ -9,6 +11,17 @@
   --accent: #c7642a;
   --accent-deep: #8e3a16;
   --muted: #675f57;
+}
+
+.dark {
+  --background: #111111;
+  --foreground: #e6e6e6;
+  --panel: rgba(34, 34, 34, 0.88);
+  --panel-strong: rgba(25, 25, 25, 0.96);
+  --line: rgba(255, 255, 255, 0.1);
+  --accent: #e57d42;
+  --accent-deep: #ffb088;
+  --muted: #a0a0a0;
 }
 
 @theme inline {
@@ -26,8 +39,15 @@ html {
   background:
     radial-gradient(circle at top left, rgba(199, 100, 42, 0.18), transparent 28%),
     radial-gradient(circle at 80% 10%, rgba(20, 112, 119, 0.16), transparent 26%),
-    linear-gradient(180deg, #f8f1e5 0%, #efe2cf 48%, #ead8bf 100%);
+    var(--background);
   overflow-x: hidden;
+}
+
+html.dark {
+  background:
+    radial-gradient(circle at top left, rgba(199, 100, 42, 0.08), transparent 28%),
+    radial-gradient(circle at 80% 10%, rgba(20, 112, 119, 0.06), transparent 26%),
+    var(--background);
 }
 
 body {

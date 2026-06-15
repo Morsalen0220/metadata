@@ -1,12 +1,14 @@
 "use client";
 
-import { ChangeEvent, useMemo, useState } from "react";
+import { ChangeEvent, useMemo, useState, useEffect } from "react";
+import dynamic from "next/dynamic";
 import piexif from "piexifjs";
 import { devicePresets } from "@/lib/device-presets";
 import { MetadataMap, ReadResult } from "@/types";
 import { formatDateTime, formatBytes } from "@/lib/utils/formatters";
 import { fileToDataUrl, inferMimeType, toBlob } from "@/lib/utils/file";
 import { buildDeviceFileName, cleanImageWithServer, loadImageElement, removeIccFromDataUrl } from "@/lib/utils/image";
+import { decimalToRational, getGpsDirection } from "@/lib/utils/gps";
 import {
   detectAiBinaryTrace,
   detectAiMetadata,
@@ -20,6 +22,8 @@ import {
   groupMetadata
 } from "@/lib/utils/metadata";
 
+const MapPicker = dynamic(() => import("@/components/MapPicker"), { ssr: false });
+
 export default function Home() {
   const [selectedPresetId, setSelectedPresetId] = useState(devicePresets[0]?.id ?? "");
   const [readResult, setReadResult] = useState<ReadResult | null>(null);
@@ -32,11 +36,47 @@ export default function Home() {
   const [showRawMetadata, setShowRawMetadata] = useState(false);
   const [isCurrentMetadataExpanded, setIsCurrentMetadataExpanded] = useState(false);
   const [showDownloadPopup, setShowDownloadPopup] = useState(false);
+  const [darkMode, setDarkMode] = useState(false);
 
-  const selectedPreset = useMemo(
-    () => devicePresets.find((preset) => preset.id === selectedPresetId) ?? devicePresets[0],
-    [selectedPresetId],
-  );
+  const [customMake, setCustomMake] = useState("MyCustomMake");
+  const [customModel, setCustomModel] = useState("MyCustomModel");
+  const [customSoftware, setCustomSoftware] = useState("CustomOS 1.0");
+  const [customLens, setCustomLens] = useState("Custom Lens");
+  const [customGps, setCustomGps] = useState<[number, number] | null>(null);
+
+  useEffect(() => {
+    if (darkMode) {
+      document.documentElement.classList.add("dark");
+    } else {
+      document.documentElement.classList.remove("dark");
+    }
+  }, [darkMode]);
+
+  const selectedPreset = useMemo(() => {
+    if (selectedPresetId === "custom") {
+      return {
+        id: "custom",
+        brand: "Custom",
+        name: "Preset",
+        make: customMake,
+        model: customModel,
+        software: customSoftware,
+        lensModel: customLens,
+        focalLength: 5.0,
+        fNumber: 1.8,
+        exposureProgram: "Program AE",
+        isoRange: [50, 400] as [number, number],
+        shutterRange: [30, 200] as [number, number],
+        resolution: [4000, 3000] as [number, number],
+        colorSpace: 1,
+        filenameStyle: "samsung" as const,
+        iccProfile: "srgb" as const,
+        hasSubSecTime: true,
+        hasGpsVersionId: true,
+      };
+    }
+    return devicePresets.find((preset) => preset.id === selectedPresetId) ?? devicePresets[0];
+  }, [selectedPresetId, customMake, customModel, customSoftware, customLens]);
 
   const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -144,7 +184,15 @@ export default function Home() {
       delete exifData.Exif[piexif.ExifIFD.MakerNote];
 
       // FIX #2: GPS — Samsung/iPhone-এ GPSVersionID সবসময় থাকে
-      if (selectedPreset.hasGpsVersionId) {
+      if (customGps) {
+        exifData.GPS = {
+          [piexif.GPSIFD.GPSVersionID]: [2, 2, 0, 0],
+          [piexif.GPSIFD.GPSLatitudeRef]: getGpsDirection(customGps[0], true),
+          [piexif.GPSIFD.GPSLatitude]: decimalToRational(customGps[0]),
+          [piexif.GPSIFD.GPSLongitudeRef]: getGpsDirection(customGps[1], false),
+          [piexif.GPSIFD.GPSLongitude]: decimalToRational(customGps[1]),
+        };
+      } else if (selectedPreset.hasGpsVersionId) {
         exifData.GPS = {};
       } else {
         // Canon DSLR-এ GPS নেই — empty রাখা স্বাভাবিক
@@ -283,6 +331,14 @@ export default function Home() {
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-7xl flex-col px-3 py-5 sm:px-6 sm:py-8 lg:px-8">
+      <div className="mb-4 flex justify-end">
+        <button
+          onClick={() => setDarkMode(!darkMode)}
+          className="rounded-[1rem] border border-[var(--line)] bg-[var(--panel)] px-4 py-2 text-sm font-semibold text-[var(--foreground)] transition-colors hover:bg-[var(--line)]"
+        >
+          {darkMode ? "Light Mode" : "Dark Mode"}
+        </button>
+      </div>
       <section className="glass-panel-strong relative overflow-hidden rounded-[1.5rem] px-4 py-6 sm:rounded-[2rem] sm:px-8 sm:py-8 lg:px-10">
         <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-r from-[rgba(199,100,42,0.18)] via-transparent to-[rgba(20,112,119,0.15)]" />
         <div className="relative flex flex-col gap-8">
@@ -344,16 +400,38 @@ export default function Home() {
               <select
                 value={selectedPresetId}
                 onChange={(event) => setSelectedPresetId(event.target.value)}
-                className="mt-4 w-full rounded-2xl border border-[var(--line)] bg-white px-4 py-3 text-sm text-[var(--foreground)] outline-none"
+                className="mt-4 w-full rounded-2xl border border-[var(--line)] bg-transparent px-4 py-3 text-sm text-[var(--foreground)] outline-none"
               >
                 {devicePresets.map((preset) => (
                   <option key={preset.id} value={preset.id}>
                     {preset.brand} {preset.name}
                   </option>
                 ))}
+                <option value="custom">Custom Preset</option>
               </select>
 
-              <label className="mt-4 flex items-start gap-3 rounded-[1.25rem] border border-[var(--line)] bg-white/70 px-4 py-4">
+              {selectedPresetId === "custom" ? (
+                <div className="mt-4 grid gap-3 rounded-[1.5rem] border border-[var(--line)] bg-[var(--panel)] p-4 text-sm">
+                  <div className="flex flex-col gap-1">
+                    <label className="text-xs font-semibold text-[var(--muted)]">Make</label>
+                    <input type="text" value={customMake} onChange={e => setCustomMake(e.target.value)} className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2 text-[var(--foreground)] outline-none" />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <label className="text-xs font-semibold text-[var(--muted)]">Model</label>
+                    <input type="text" value={customModel} onChange={e => setCustomModel(e.target.value)} className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2 text-[var(--foreground)] outline-none" />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <label className="text-xs font-semibold text-[var(--muted)]">Software</label>
+                    <input type="text" value={customSoftware} onChange={e => setCustomSoftware(e.target.value)} className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2 text-[var(--foreground)] outline-none" />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <label className="text-xs font-semibold text-[var(--muted)]">Lens</label>
+                    <input type="text" value={customLens} onChange={e => setCustomLens(e.target.value)} className="rounded-xl border border-[var(--line)] bg-transparent px-3 py-2 text-[var(--foreground)] outline-none" />
+                  </div>
+                </div>
+              ) : null}
+
+              <label className="mt-4 flex items-start gap-3 rounded-[1.25rem] border border-[var(--line)] bg-[var(--panel)] px-4 py-4">
                 <input
                   type="checkbox"
                   checked={sanitizeEnabled}
@@ -366,8 +444,8 @@ export default function Home() {
                 </span>
               </label>
 
-              {selectedPreset ? (
-                <div className="mt-4 rounded-[1.5rem] border border-[var(--line)] bg-white/70 p-4">
+              {selectedPreset && selectedPresetId !== "custom" ? (
+                <div className="mt-4 rounded-[1.5rem] border border-[var(--line)] bg-[var(--panel)] p-4">
                   <p className="text-sm font-semibold text-[var(--foreground)]">{selectedPreset.name}</p>
                   <div className="mt-3 space-y-2 text-sm text-[var(--muted)]">
                     <p>Make: {selectedPreset.make}</p>
@@ -377,6 +455,18 @@ export default function Home() {
                   </div>
                 </div>
               ) : null}
+
+              <div className="mt-5 rounded-[1.5rem] border border-[var(--line)] bg-[var(--panel)] p-4">
+                <p className="text-sm font-semibold text-[var(--foreground)] mb-2">GPS Location (Optional)</p>
+                <p className="text-xs text-[var(--muted)] mb-3">Pick a location to inject a fake GPS position.</p>
+                <MapPicker position={customGps} onChange={setCustomGps} />
+                {customGps && (
+                  <div className="mt-2 text-xs font-semibold text-[var(--accent-deep)] text-right">
+                    Lat: {customGps[0].toFixed(5)}, Lng: {customGps[1].toFixed(5)}
+                    <button onClick={() => setCustomGps(null)} className="ml-3 text-[var(--muted)] hover:text-red-500">Clear</button>
+                  </div>
+                )}
+              </div>
 
               <button
                 type="button"
